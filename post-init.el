@@ -1715,14 +1715,27 @@
 ;; highlighting, editing commands, and preview support for Markdown documents.
 ;; It supports core Markdown syntax as well as extensions like GitHub Flavored
 ;; Markdown (GFM).
+(use-package valign
+  :ensure t
+  :hook ((markdown-mode . valign-mode)
+         (gfm-mode . valign-mode)))
 (use-package markdown-mode
+  :init
+  (setq markdown-hide-markup t)
+  (setq markdown-header-scaling t)
+  (setq markdown-header-scaling-values
+        '(1.6 1.4 1.2 1.1 1.0 1.0))
   :commands (gfm-mode
              gfm-view-mode
              markdown-mode
              markdown-view-mode)
-  :mode (("\\.markdown\\'" . markdown-mode)
-         ("\\.md\\'" . markdown-mode)
+  :mode (("\\.markdown\\'" . gfm-mode)
+         ("\\.md\\'" . gfm-mode)
          ("README\\.md\\'" . gfm-mode))
+  :config
+  (markdown-update-header-faces
+   markdown-header-scaling
+   markdown-header-scaling-values)
   :bind
   (:map markdown-mode-map
         ("C-c C-e" . markdown-do)))
@@ -1733,7 +1746,7 @@
 ;;              markdown-toc-generate-or-refresh-toc
 ;;              markdown-toc-delete-toc
 ;;              markdown-toc--toc-already-present-p)
-;;   :custom
+;; :custom
 ;;   (markdown-toc-header-toc-title "**Table of Contents**"))
 
 ;; (use-package grip-mode

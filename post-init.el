@@ -799,6 +799,7 @@
 ;; {検索文字列} - -g *.el
 ;; !で反転(特定のファイル以外を対象)
 ;; {検索文字列} - -g !*.el
+;; C-u M-x consult-ripgrep: ディレクトリを指定して検索
 (use-package consult
   :init
   (setq xref-show-xrefs-function #'consult-xref

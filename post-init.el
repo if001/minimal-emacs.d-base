@@ -1501,10 +1501,15 @@
 
 ;;; --------- org ---------------------------
 ;; org-clock-inで開始/org-clock-outで終了
+;; テーブル作成は、local-conf.el を参照
 ;; 以下のようなテーブルを作って C-c C-c で集計
-;; #+BEGIN: clocktable :scope file :match "dev"
+;; #+BEGIN: clocktable :scope file :match "track" :properties ("CREATED")
 ;; #+END:
 
+;; AND条件
+;; :match "+tag1+tag2"
+;; OR条件
+;; :match "tag1|tag2"
 (setq package-start-time (current-time))
 ;; templateに用いることができるelement
 ;; https://orgmode.org/manual/Template-elements.html
@@ -1538,11 +1543,12 @@
 
   (setq org-clock-persist t) ;; org-clock-inを引き継ぐ
   (org-clock-persistence-insinuate) ;; org-clock-inを引き継ぐ
+  (setq org-duration-format 'h:mm) ;; clock tableの時間表示を総時間形式（例: 140:00）とする
 
   ;; agendaの設定
   ;; (setq org-agenda-files (my-list-subdirectories work-directory))
   ;; (setq org-agenda-files '(work-directory))
-  (setq org-agenda-files '("~/prog/org/memo/"))
+  (setq org-agenda-files '("~/prog/org/memo/" "~/prog/org/tasks.org"))
   (setq org-agenda-custom-commands
 	'(
 	  ("1" "List entries with memo tag/property" tags "memo")

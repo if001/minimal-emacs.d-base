@@ -952,6 +952,126 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
 ;; ------------- check package -----------------
 
 
+;; ------------- agent shell -----------------
+
+(require 'seq)
+(require 'subr-x)
+
+(defvar my-agent-shell-titles-file
+  (expand-file-name "agent-shell-titles.el" user-emacs-directory)
+  "File storing custom agent-shell session titles.")
+
+(defvar my-agent-shell-titles nil
+  "Alist of ((CWD SESSION-ID) . TITLE).")
+
+(defvar my-agent-shell-session-choices nil
+  "Session choices from the most recent agent-shell prompt.")
+
+;; Load saved titles.
+(defun my-agent-shell-load-titles ()
+  "Load custom session titles."
+  (setq my-agent-shell-titles
+        (if (file-readable-p my-agent-shell-titles-file)
+            (with-temp-buffer
+              (insert-file-contents my-agent-shell-titles-file)
+              (goto-char (point-min))
+              (read (current-buffer)))
+          nil)))
+
+;; Save titles.
+(defun my-agent-shell-save-titles ()
+  "Persist custom session titles."
+  (make-directory
+   (file-name-directory my-agent-shell-titles-file) t)
+  (with-temp-file my-agent-shell-titles-file
+    (let ((print-length nil)
+          (print-level nil))
+      (prin1 my-agent-shell-titles (current-buffer))
+      (insert "\n"))))
+
+(defun my-agent-shell-session-key (session)
+  "Return a persistent key for SESSION."
+  (when (listp session)
+    (when-let* ((id (alist-get 'sessionId session))
+                (cwd (alist-get 'cwd session)))
+      (list (expand-file-name cwd) id))))
+
+(defun my-agent-shell-custom-title (session)
+  "Return a custom title for SESSION, if any."
+  (alist-get (my-agent-shell-session-key session)
+             my-agent-shell-titles nil nil #'equal))
+
+;; Customize session selection labels.
+(defun my-agent-shell-format-choices (choices)
+  "Add custom titles to agent-shell CHOICES."
+  (setq my-agent-shell-session-choices
+        (seq-filter
+         (lambda (choice)
+           (and (consp choice)
+                (my-agent-shell-session-key (cdr choice))))
+         choices))
+  (mapcar
+   (lambda (choice)
+     (let* ((session (cdr choice))
+            (title (my-agent-shell-custom-title session)))
+       (if title
+           (cons (format "[%s] %s" title (car choice))
+                 session)
+         choice)))
+   choices))
+
+;; Interactive command to rename a session.
+(defun my-agent-shell-rename-session ()
+  "Rename a session from the last agent-shell selection."
+  (interactive)
+  (unless my-agent-shell-session-choices
+    (user-error
+     "Open an agent-shell session list first"))
+
+  (let* ((candidates
+          (mapcar
+           (lambda (choice)
+             (let* ((session (cdr choice))
+                    (id (alist-get 'sessionId session))
+                    (label (substring-no-properties
+                            (car choice))))
+               (cons (format "%s [%s]" label id)
+                     session)))
+           my-agent-shell-session-choices))
+         (selected
+          (completing-read
+           "Rename session: " candidates nil t))
+         (session (cdr (assoc selected candidates)))
+         (key (my-agent-shell-session-key session))
+         (old (my-agent-shell-custom-title session))
+         (title
+          (string-trim
+           (read-string
+            "Custom title (empty to reset): "
+            old))))
+
+    (if (string-empty-p title)
+        (setq my-agent-shell-titles
+              (assoc-delete-all
+               key my-agent-shell-titles))
+      (setf (alist-get key my-agent-shell-titles
+                       nil nil #'equal)
+            title))
+
+    (my-agent-shell-save-titles)
+    (message "Session title saved: %s"
+             (if (string-empty-p title)
+                 "(default)"
+               title))))
+
+;; Initialize.
+(my-agent-shell-load-titles)
+
+(with-eval-after-load 'agent-shell
+  (setq agent-shell-session-choices-function
+        #'my-agent-shell-format-choices))
+
+;; ------------- agent-shell -----------------
 
 
 (message "loaded myconf.el")

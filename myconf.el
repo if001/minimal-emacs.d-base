@@ -38,7 +38,7 @@
 (defun my/save-screenshot-from-clipboard (filepath)
   "クリップボードの画像を指定されたファイルパスに保存します。
 macOSで 'pngpaste' がインストールされている必要があります。
-例: M-x my-save-screenshot-from-clipboard RET ~/image/sample.png"
+例: M-x my/save-screenshot-from-clipboard RET ~/image/sample.png"
   (interactive "Mファイルパス: ")
   (if (executable-find "pngpaste")
       (progn
@@ -54,7 +54,7 @@ macOSで 'pngpaste' がインストールされている必要があります。
   "クリップボードの画像を './image-N.png' として現在のディレクトリに保存し、
 カーソル位置にその画像のMarkdownリンクを挿入します。
 macOSで 'pngpaste' がインストールされている必要があります。
-例: M-x my-insert-screenshot-markdown"
+例: M-x my/insert-screenshot-markdown"
   (interactive)
   (unless (executable-find "pngpaste")
     (error "pngpaste が見つかりません。Homebrewでインストールしてください。"))
@@ -90,19 +90,19 @@ macOSで 'pngpaste' がインストールされている必要があります。
 ;; project_root/app/tsconfig.jsonのような構成の場合、project_root/app/node_modulesが参照できない
 ;; project_root/app以下にあるtscを参照できるような設定
 
-(defcustom my-tsserver-subdirs '("app")
+(defcustom my/tsserver-subdirs '("app")
   "Directories under project root where node_modules/typescript may exist.
 Each entry is a directory name like \"app\" or \"frontend\"."
   :type '(repeat string)
   :group 'eglot)
 
-(setq my-tsserver-subdirs '("app" "frontend" "web"))
+(setq my/tsserver-subdirs '("app" "frontend" "web"))
 
-(defun my-tsserver-path ()
+(defun my/tsserver-path ()
   "カレントバッファから見て、適切な tsserver.js のフルパスを探す.
 優先順:
   1) <project_root>/<subdir>/node_modules/typescript/lib/tsserver.js
-     （subdir は `my-tsserver-subdirs` の順）
+     （subdir は `my/tsserver-subdirs` の順）
   2) <project_root>/node_modules/typescript/lib/tsserver.js"
   (when-let* ((proj (project-current))
               (root (project-root proj)))
@@ -113,7 +113,7 @@ Each entry is a directory name like \"app\" or \"frontend\"."
                        (expand-file-name
                         (format "%s/node_modules/typescript/lib/tsserver.js" subdir)
                         root))
-                     my-tsserver-subdirs)
+                     my/tsserver-subdirs)
              ;; 2. ルート直下の node_modules
              (list (expand-file-name
                     "node_modules/typescript/lib/tsserver.js" root)))))
@@ -121,9 +121,9 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 (defun my/eglot-ts-server-path (&optional _interactive)
   "typescript-language-server の起動コマンドを返す.
-`my-tsserver-subdirs` で指定されたディレクトリを優先的に探して
+`my/tsserver-subdirs` で指定されたディレクトリを優先的に探して
 対応する tsserver.js を使う。"
-  (if-let ((tsserver (my-tsserver-path)))
+  (if-let ((tsserver (my/tsserver-path)))
       ;; tsserver-pathがあるバージョンはこっち
       ;; (list "typescript-language-server" "--stdio"
       ;;       "--tsserver-path" tsserver)
@@ -294,7 +294,7 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 
 ;;; ------------- org helper -----------------
-(defun my-list-subdirectories (dir)
+(defun my/list-subdirectories (dir)
   "指定したディレクトリ DIR の直下にあるディレクトリのリストを返します。"
   (let ((files (directory-files dir t nil))) ;; t で絶対パス、nil でソート
     (cl-loop for file in files
@@ -480,7 +480,7 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 
 
-;;; my-preview-markdown.el --- Preview Markdown with go-grip and xwidget -*- lexical-binding: t; -*-
+;;; my/preview-markdown.el --- Preview Markdown with go-grip and xwidget -*- lexical-binding: t; -*-
 
 ;; (require 'project)
 (require 'subr-x)
@@ -796,7 +796,7 @@ Each active project preview uses this port or a higher unused port."
 
 ;;;###autoload
 (defun my/preview-markdown-stop ()
-  "Stop all go-grip processes managed by my-preview-markdown."
+  "Stop all go-grip processes managed by my/preview-markdown."
   (interactive)
   (setq my/preview-markdown--enabled-projects nil)
   (my/preview-markdown--stop-all)
@@ -831,9 +831,9 @@ Each active project preview uses this port or a higher unused port."
 (add-hook 'window-buffer-change-functions
           #'my/preview-markdown--maybe-preview-window)
 
-(provide 'my-preview-markdown)
+(provide 'my/preview-markdown)
 
-;;; my-preview-markdown.el ends here
+;;; my/preview-markdown.el ends here
 ;; ------------- go-grip -----------------
 
 
@@ -948,7 +948,7 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
 
 
 ;; ------------- check package -----------------
-(minimal-emacs-load-user-init "my-straight-package-report.el")
+(minimal-emacs-load-user-init "my/straight-package-report.el")
 ;; ------------- check package -----------------
 
 
@@ -957,63 +957,63 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
 (require 'seq)
 (require 'subr-x)
 
-(defvar my-agent-shell-titles-file
+(defvar my/agent-shell-titles-file
   (expand-file-name "agent-shell-titles.el" user-emacs-directory)
   "File storing custom agent-shell session titles.")
 
-(defvar my-agent-shell-titles nil
+(defvar my/agent-shell-titles nil
   "Alist of ((CWD SESSION-ID) . TITLE).")
 
-(defvar my-agent-shell-session-choices nil
+(defvar my/agent-shell-session-choices nil
   "Session choices from the most recent agent-shell prompt.")
 
 ;; Load saved titles.
-(defun my-agent-shell-load-titles ()
+(defun my/agent-shell-load-titles ()
   "Load custom session titles."
-  (setq my-agent-shell-titles
-        (if (file-readable-p my-agent-shell-titles-file)
+  (setq my/agent-shell-titles
+        (if (file-readable-p my/agent-shell-titles-file)
             (with-temp-buffer
-              (insert-file-contents my-agent-shell-titles-file)
+              (insert-file-contents my/agent-shell-titles-file)
               (goto-char (point-min))
               (read (current-buffer)))
           nil)))
 
 ;; Save titles.
-(defun my-agent-shell-save-titles ()
+(defun my/agent-shell-save-titles ()
   "Persist custom session titles."
   (make-directory
-   (file-name-directory my-agent-shell-titles-file) t)
-  (with-temp-file my-agent-shell-titles-file
+   (file-name-directory my/agent-shell-titles-file) t)
+  (with-temp-file my/agent-shell-titles-file
     (let ((print-length nil)
           (print-level nil))
-      (prin1 my-agent-shell-titles (current-buffer))
+      (prin1 my/agent-shell-titles (current-buffer))
       (insert "\n"))))
 
-(defun my-agent-shell-session-key (session)
+(defun my/agent-shell-session-key (session)
   "Return a persistent key for SESSION."
   (when (listp session)
     (when-let* ((id (alist-get 'sessionId session))
                 (cwd (alist-get 'cwd session)))
       (list (expand-file-name cwd) id))))
 
-(defun my-agent-shell-custom-title (session)
+(defun my/agent-shell-custom-title (session)
   "Return a custom title for SESSION, if any."
-  (alist-get (my-agent-shell-session-key session)
-             my-agent-shell-titles nil nil #'equal))
+  (alist-get (my/agent-shell-session-key session)
+             my/agent-shell-titles nil nil #'equal))
 
 ;; Customize session selection labels.
-(defun my-agent-shell-format-choices (choices)
+(defun my/agent-shell-format-choices (choices)
   "Add custom titles to agent-shell CHOICES."
-  (setq my-agent-shell-session-choices
+  (setq my/agent-shell-session-choices
         (seq-filter
          (lambda (choice)
            (and (consp choice)
-                (my-agent-shell-session-key (cdr choice))))
+                (my/agent-shell-session-key (cdr choice))))
          choices))
   (mapcar
    (lambda (choice)
      (let* ((session (cdr choice))
-            (title (my-agent-shell-custom-title session)))
+            (title (my/agent-shell-custom-title session)))
        (if title
            (cons (format "[%s] %s" title (car choice))
                  session)
@@ -1021,10 +1021,10 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
    choices))
 
 ;; Interactive command to rename a session.
-(defun my-agent-shell-rename-session ()
+(defun my/agent-shell-rename-session ()
   "Rename a session from the last agent-shell selection."
   (interactive)
-  (unless my-agent-shell-session-choices
+  (unless my/agent-shell-session-choices
     (user-error
      "Open an agent-shell session list first"))
 
@@ -1037,13 +1037,13 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
                             (car choice))))
                (cons (format "%s [%s]" label id)
                      session)))
-           my-agent-shell-session-choices))
+           my/agent-shell-session-choices))
          (selected
           (completing-read
            "Rename session: " candidates nil t))
          (session (cdr (assoc selected candidates)))
-         (key (my-agent-shell-session-key session))
-         (old (my-agent-shell-custom-title session))
+         (key (my/agent-shell-session-key session))
+         (old (my/agent-shell-custom-title session))
          (title
           (string-trim
            (read-string
@@ -1051,25 +1051,25 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
             old))))
 
     (if (string-empty-p title)
-        (setq my-agent-shell-titles
+        (setq my/agent-shell-titles
               (assoc-delete-all
-               key my-agent-shell-titles))
-      (setf (alist-get key my-agent-shell-titles
+               key my/agent-shell-titles))
+      (setf (alist-get key my/agent-shell-titles
                        nil nil #'equal)
             title))
 
-    (my-agent-shell-save-titles)
+    (my/agent-shell-save-titles)
     (message "Session title saved: %s"
              (if (string-empty-p title)
                  "(default)"
                title))))
 
 ;; Initialize.
-(my-agent-shell-load-titles)
+(my/agent-shell-load-titles)
 
 (with-eval-after-load 'agent-shell
   (setq agent-shell-session-choices-function
-        #'my-agent-shell-format-choices))
+        #'my/agent-shell-format-choices))
 
 ;; ------------- agent-shell -----------------
 

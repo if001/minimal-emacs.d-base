@@ -38,7 +38,7 @@
 (defun my/save-screenshot-from-clipboard (filepath)
   "クリップボードの画像を指定されたファイルパスに保存します。
 macOSで 'pngpaste' がインストールされている必要があります。
-例: M-x my-save-screenshot-from-clipboard RET ~/image/sample.png"
+例: M-x my/save-screenshot-from-clipboard RET ~/image/sample.png"
   (interactive "Mファイルパス: ")
   (if (executable-find "pngpaste")
       (progn
@@ -54,7 +54,7 @@ macOSで 'pngpaste' がインストールされている必要があります。
   "クリップボードの画像を './image-N.png' として現在のディレクトリに保存し、
 カーソル位置にその画像のMarkdownリンクを挿入します。
 macOSで 'pngpaste' がインストールされている必要があります。
-例: M-x my-insert-screenshot-markdown"
+例: M-x my/insert-screenshot-markdown"
   (interactive)
   (unless (executable-find "pngpaste")
     (error "pngpaste が見つかりません。Homebrewでインストールしてください。"))
@@ -90,19 +90,19 @@ macOSで 'pngpaste' がインストールされている必要があります。
 ;; project_root/app/tsconfig.jsonのような構成の場合、project_root/app/node_modulesが参照できない
 ;; project_root/app以下にあるtscを参照できるような設定
 
-(defcustom my-tsserver-subdirs '("app")
+(defcustom my/tsserver-subdirs '("app")
   "Directories under project root where node_modules/typescript may exist.
 Each entry is a directory name like \"app\" or \"frontend\"."
   :type '(repeat string)
   :group 'eglot)
 
-(setq my-tsserver-subdirs '("app" "frontend" "web"))
+(setq my/tsserver-subdirs '("app" "frontend" "web"))
 
-(defun my-tsserver-path ()
+(defun my/tsserver-path ()
   "カレントバッファから見て、適切な tsserver.js のフルパスを探す.
 優先順:
   1) <project_root>/<subdir>/node_modules/typescript/lib/tsserver.js
-     （subdir は `my-tsserver-subdirs` の順）
+     （subdir は `my/tsserver-subdirs` の順）
   2) <project_root>/node_modules/typescript/lib/tsserver.js"
   (when-let* ((proj (project-current))
               (root (project-root proj)))
@@ -113,7 +113,7 @@ Each entry is a directory name like \"app\" or \"frontend\"."
                        (expand-file-name
                         (format "%s/node_modules/typescript/lib/tsserver.js" subdir)
                         root))
-                     my-tsserver-subdirs)
+                     my/tsserver-subdirs)
              ;; 2. ルート直下の node_modules
              (list (expand-file-name
                     "node_modules/typescript/lib/tsserver.js" root)))))
@@ -121,9 +121,9 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 (defun my/eglot-ts-server-path (&optional _interactive)
   "typescript-language-server の起動コマンドを返す.
-`my-tsserver-subdirs` で指定されたディレクトリを優先的に探して
+`my/tsserver-subdirs` で指定されたディレクトリを優先的に探して
 対応する tsserver.js を使う。"
-  (if-let ((tsserver (my-tsserver-path)))
+  (if-let ((tsserver (my/tsserver-path)))
       ;; tsserver-pathがあるバージョンはこっち
       ;; (list "typescript-language-server" "--stdio"
       ;;       "--tsserver-path" tsserver)
@@ -294,7 +294,7 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 
 ;;; ------------- org helper -----------------
-(defun my-list-subdirectories (dir)
+(defun my/list-subdirectories (dir)
   "指定したディレクトリ DIR の直下にあるディレクトリのリストを返します。"
   (let ((files (directory-files dir t nil))) ;; t で絶対パス、nil でソート
     (cl-loop for file in files
@@ -480,364 +480,6 @@ Each entry is a directory name like \"app\" or \"frontend\"."
 
 
 
-;;; my-preview-markdown.el --- Preview Markdown with go-grip and xwidget -*- lexical-binding: t; -*-
-
-;; (require 'project)
-(require 'subr-x)
-(require 'url-util)
-
-(defcustom my/preview-markdown-command "go-grip"
-  "Command name or path for go-grip."
-  :type 'string)
-
-(defcustom my/preview-markdown-port 6419
-  "Base port number for go-grip.
-Each active project preview uses this port or a higher unused port."
-  :type 'integer)
-
-(defcustom my/preview-markdown-startup-delay 1.0
-  "Seconds to wait after starting go-grip."
-  :type 'number)
-
-(defcustom my/preview-markdown-log-messages t
-  "When non-nil, write preview status messages to `*Messages*'."
-  :type 'boolean)
-
-(defcustom my/preview-markdown-mode-line-text " MdPrev"
-  "Fallback lighter text for `my/preview-markdown-project-mode'."
-  :type 'string)
-
-(defcustom my/preview-markdown-mode-line-icon "nf-md-language_markdown"
-  "Nerd icon name for `my/preview-markdown-project-mode'."
-  :type 'string)
-(defvar my/preview-markdown--project-states (make-hash-table :test 'equal))
-(defvar my/preview-markdown--enabled-projects nil)
-
-(defun my/preview-markdown--log (format-string &rest args)
-  (when my/preview-markdown-log-messages
-    (apply #'message
-           (concat "[my/preview-markdown] " format-string)
-           args)))
-
-(defun my/preview-markdown--normalize-root (root)
-  (file-name-as-directory (file-truename (expand-file-name root))))
-
-(defun my/preview-markdown--markdown-file-p (file)
-  (and file
-       (string-match-p
-        (rx "." (or "md" "markdown" "mdown" "mkd") string-end)
-        (downcase file))))
-
-(defun my/preview-markdown--current-markdown-file ()
-  (let ((file (buffer-file-name)))
-    (unless file
-      (user-error "Current buffer is not visiting a file"))
-    (unless (my/preview-markdown--markdown-file-p file)
-      (user-error "Current file is not a Markdown file: %s" file))
-    (expand-file-name file)))
-
-(defun my/preview-markdown--project-root-for-file (file)
-  (let* ((dir (file-name-directory (expand-file-name file)))
-         (project (project-current nil dir)))
-    (unless project
-      (user-error "No project found for: %s" file))
-    (my/preview-markdown--normalize-root (project-root project))))
-
-(defun my/preview-markdown--root-for-file (file)
-  (or (ignore-errors
-        (my/preview-markdown--project-root-for-file file))
-      (my/preview-markdown--normalize-root
-       (file-name-directory (expand-file-name file)))))
-
-(defun my/preview-markdown--relative-file (file root)
-  (file-relative-name (expand-file-name file) root))
-
-(defun my/preview-markdown--url (file root port)
-  (format "http://localhost:%d/%s"
-          port
-          (mapconcat #'url-hexify-string
-                     (split-string
-                      (my/preview-markdown--relative-file file root)
-                      "/" t)
-                      "/")))
-
-(defun my/preview-markdown--browse (file root port)
-  (unless (fboundp 'xwidget-webkit-browse-url)
-    (user-error "xwidget-webkit-browse-url is not available in this Emacs"))
-  (let ((url (my/preview-markdown--url file root port)))
-    (my/preview-markdown--log "browse %s" url)
-    (xwidget-webkit-browse-url url t)))
-
-(defun my/preview-markdown--process-live-p (process)
-  (and process (process-live-p process)))
-
-(defun my/preview-markdown--state (root)
-  (gethash root my/preview-markdown--project-states))
-
-(defun my/preview-markdown--set-state (root state)
-  (puthash root state my/preview-markdown--project-states))
-
-(defun my/preview-markdown--clear-state (root)
-  (remhash root my/preview-markdown--project-states))
-
-(defun my/preview-markdown--state-process (state)
-  (plist-get state :process))
-
-(defun my/preview-markdown--state-port (state)
-  (plist-get state :port))
-
-(defun my/preview-markdown--state-file (state)
-  (plist-get state :file))
-
-(defun my/preview-markdown--state-live-p (state)
-  (my/preview-markdown--process-live-p
-   (my/preview-markdown--state-process state)))
-
-(defun my/preview-markdown--used-ports ()
-  (let (ports)
-    (maphash
-     (lambda (_root state)
-       (when-let ((port (my/preview-markdown--state-port state)))
-         (push port ports)))
-     my/preview-markdown--project-states)
-    ports))
-
-(defun my/preview-markdown--next-port ()
-  (let ((port my/preview-markdown-port)
-        (used-ports (my/preview-markdown--used-ports)))
-    (while (member port used-ports)
-      (setq port (1+ port)))
-    port))
-
-(defun my/preview-markdown--process-output-tail (process)
-  (when-let ((buffer (and process (process-buffer process))))
-    (with-current-buffer buffer
-      (string-trim
-       (buffer-substring-no-properties
-        (max (point-min) (- (point-max) 400))
-        (point-max))))))
-
-(defun my/preview-markdown--ensure-process-running (process label)
-  (accept-process-output process my/preview-markdown-startup-delay)
-  (unless (my/preview-markdown--process-live-p process)
-    (let ((details (my/preview-markdown--process-output-tail process)))
-      (my/preview-markdown--log
-       "%s failed to start%s"
-       label
-       (if (string-empty-p details)
-           ""
-         (format ": %s" details)))
-      (user-error
-       "%s failed to start%s"
-       label
-       (if (string-empty-p details)
-           ""
-         (format ": %s" details))))))
-
-(defun my/preview-markdown--stop-root (root)
-  (when-let ((state (my/preview-markdown--state root)))
-    (when (my/preview-markdown--state-live-p state)
-      (my/preview-markdown--log
-       "stop root=%s file=%s port=%s"
-       root
-       (my/preview-markdown--state-file state)
-       (my/preview-markdown--state-port state))
-      (delete-process (my/preview-markdown--state-process state)))
-    (my/preview-markdown--clear-state root)))
-
-(defun my/preview-markdown--stop-all ()
-  (let (roots)
-    (maphash
-     (lambda (root _state)
-       (push root roots))
-     my/preview-markdown--project-states)
-    (dolist (root roots)
-      (my/preview-markdown--stop-root root))))
-
-(defun my/preview-markdown--deactivate-buffers ()
-  (dolist (buffer (buffer-list))
-    (with-current-buffer buffer
-      (when my/preview-markdown-project-mode
-        (setq-local my/preview-markdown-project-mode nil)
-        (force-mode-line-update)))))
-
-(defun my/preview-markdown--sentinel (root proc _event)
-  (let ((state (my/preview-markdown--state root)))
-    (when (and state
-               (eq proc (my/preview-markdown--state-process state))
-               (memq (process-status proc) '(exit signal failed)))
-      (my/preview-markdown--log
-       "exited root=%s status=%s details=%s"
-       root
-       (process-status proc)
-       (or (my/preview-markdown--process-output-tail proc) ""))
-      (my/preview-markdown--clear-state root))))
-
-(defun my/preview-markdown--ensure-root-process (root file &optional source)
-  (unless (executable-find my/preview-markdown-command)
-    (user-error "Could not find executable: %s" my/preview-markdown-command))
-  (let* ((state (my/preview-markdown--state root))
-         (relative (my/preview-markdown--relative-file file root))
-         (port (or (my/preview-markdown--state-port state)
-                   (my/preview-markdown--next-port)))
-         process)
-    (if (my/preview-markdown--state-live-p state)
-        (progn
-          (setq state (plist-put state :file (expand-file-name file)))
-          (my/preview-markdown--set-state root state)
-          (my/preview-markdown--log
-           "reuse source=%s root=%s file=%s port=%d"
-           (or source "manual")
-           root relative port))
-      (let ((default-directory root))
-        (setq process
-              (make-process
-               :name (format "my-preview-markdown-%d" port)
-               :buffer (format "*my-preview-markdown:%d*" port)
-               :command (list my/preview-markdown-command
-                              "-b=false"
-                              "-p" (number-to-string port)
-                              relative)
-               :noquery t
-               :sentinel (lambda (proc event)
-                           (my/preview-markdown--sentinel root proc event))))
-        (setq state (list :process process
-                          :port port
-                          :file (expand-file-name file)))
-        (my/preview-markdown--set-state root state)
-        (my/preview-markdown--log
-         "start source=%s root=%s file=%s port=%d"
-         (or source "manual")
-         root relative port)
-        (condition-case err
-            (my/preview-markdown--ensure-process-running process "markdown preview")
-          (error
-           (my/preview-markdown--clear-state root)
-           (signal (car err) (cdr err))))))
-    state))
-
-(defun my/preview-markdown--preview-file (file &optional source)
-  (when-let ((buffer (find-buffer-visiting file)))
-    (with-current-buffer buffer
-      (when (buffer-modified-p)
-        (save-buffer))))
-  (let* ((root (my/preview-markdown--root-for-file file))
-         (state (my/preview-markdown--ensure-root-process root file source))
-         (port (my/preview-markdown--state-port state)))
-    (my/preview-markdown--browse file root port)))
-
-(defun my/preview-markdown--project-enabled-p (file)
-  (when-let ((root (ignore-errors
-                     (my/preview-markdown--project-root-for-file file))))
-    (member root my/preview-markdown--enabled-projects)))
-
-(defun my/preview-markdown--project-root ()
-  (let ((target (or buffer-file-name default-directory)))
-    (my/preview-markdown--project-root-for-file target)))
-
-(defun my/preview-markdown--log-project-state ()
-  (let (entries)
-    (maphash
-     (lambda (root state)
-       (push (format "%s=>%d"
-                     root
-                     (my/preview-markdown--state-port state))
-             entries))
-     my/preview-markdown--project-states)
-    (my/preview-markdown--log
-     "active projects %s"
-     (if entries
-         (mapconcat #'identity (sort entries #'string<) ", ")
-       "<none>"))))
-
-(defun my/preview-markdown--mark-project-mode-active ()
-  (unless my/preview-markdown-project-mode
-    (setq-local my/preview-markdown-project-mode t)
-    (force-mode-line-update)))
-
-(defun my/preview-markdown--mode-line-lighter ()
-  (if (and (display-graphic-p)
-           (require 'nerd-icons nil t))
-      (concat
-       " "
-       (nerd-icons-codicon "nf-cod-markdown")
-       )
-     my/preview-markdown-mode-line-text))
-
-(defun my/preview-markdown--maybe-preview-buffer (buffer source)
-  (when (buffer-live-p buffer)
-    (with-current-buffer buffer
-      (when (and buffer-file-name
-                 (my/preview-markdown--markdown-file-p buffer-file-name)
-                 (my/preview-markdown--project-enabled-p buffer-file-name))
-        (my/preview-markdown--log
-         "%s preview file=%s"
-         source
-         buffer-file-name)
-        (my/preview-markdown--mark-project-mode-active)
-        (my/preview-markdown--preview-file buffer-file-name source)))))
-
-(defun my/preview-markdown--maybe-preview-window (object)
-  (let ((window (cond
-                 ((window-live-p object) object)
-                 ((frame-live-p object) (frame-selected-window object)))))
-    (when (and (window-live-p window)
-               (eq window (selected-window)))
-      (my/preview-markdown--maybe-preview-buffer
-       (window-buffer window)
-       "window-buffer"))))
-
-;;;###autoload
-(defun my/preview-markdown ()
-  "Preview only the current Markdown file."
-  (interactive)
-  (let ((file (my/preview-markdown--current-markdown-file)))
-    (my/preview-markdown--preview-file file "manual")))
-
-;;;###autoload
-(defun my/preview-markdown-stop ()
-  "Stop all go-grip processes managed by my-preview-markdown."
-  (interactive)
-  (setq my/preview-markdown--enabled-projects nil)
-  (my/preview-markdown--stop-all)
-  (my/preview-markdown--deactivate-buffers)
-  (my/preview-markdown--log "disabled all project previews"))
-
-;;;###autoload
-(define-minor-mode my/preview-markdown-project-mode
-  "Enable auto preview for Markdown files in the current project."
-  :lighter (:eval (my/preview-markdown--mode-line-lighter))
-  (let ((root (ignore-errors
-                (my/preview-markdown--project-root))))
-    (unless root
-      (setq my/preview-markdown-project-mode nil)
-      (user-error "No project found for current buffer"))
-    (if my/preview-markdown-project-mode
-        (progn
-          (add-to-list 'my/preview-markdown--enabled-projects root)
-          (my/preview-markdown--log "enable project mode root=%s" root)
-          (my/preview-markdown--log-project-state)
-          (when (and buffer-file-name
-                     (my/preview-markdown--markdown-file-p buffer-file-name))
-            (my/preview-markdown--preview-file
-             buffer-file-name
-             "project-mode")))
-      (my/preview-markdown--log "disable project mode root=%s" root)
-      (setq my/preview-markdown--enabled-projects
-            (delete root my/preview-markdown--enabled-projects))
-      (my/preview-markdown--stop-root root)
-      (my/preview-markdown--log-project-state))))
-
-(add-hook 'window-buffer-change-functions
-          #'my/preview-markdown--maybe-preview-window)
-
-(provide 'my-preview-markdown)
-
-;;; my-preview-markdown.el ends here
-;; ------------- go-grip -----------------
-
-
-
 ;; ------------- lint -----------------
 ;; relintとbyte-compileでインストール済みpackageを検証する
 ;; 「」未定義の自由変数への代入」「obsolete な関数・変数の呼び出し」「実行時に壊れる引数の不整合」などを対象する
@@ -948,7 +590,7 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
 
 
 ;; ------------- check package -----------------
-(minimal-emacs-load-user-init "my-straight-package-report.el")
+(minimal-emacs-load-user-init "my/straight-package-report.el")
 ;; ------------- check package -----------------
 
 
@@ -957,93 +599,86 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
 (require 'seq)
 (require 'subr-x)
 
-(defvar my-agent-shell-titles-file
+(defvar my/agent-shell-titles-file
   (expand-file-name "agent-shell-titles.el" user-emacs-directory)
   "File storing custom agent-shell session titles.")
 
-(defvar my-agent-shell-titles nil
+(defvar my/agent-shell-titles nil
   "Alist of ((CWD SESSION-ID) . TITLE).")
 
-(defvar my-agent-shell-session-choices nil
+(defvar my/agent-shell-session-choices nil
   "Session choices from the most recent agent-shell prompt.")
 
 ;; Load saved titles.
-(defun my-agent-shell-load-titles ()
+(defun my/agent-shell-load-titles ()
   "Load custom session titles."
-  (setq my-agent-shell-titles
-        (if (file-readable-p my-agent-shell-titles-file)
+  (setq my/agent-shell-titles
+        (if (file-readable-p my/agent-shell-titles-file)
             (with-temp-buffer
-              (insert-file-contents my-agent-shell-titles-file)
+              (insert-file-contents my/agent-shell-titles-file)
               (goto-char (point-min))
               (read (current-buffer)))
           nil)))
 
 ;; Save titles.
-(defun my-agent-shell-save-titles ()
+(defun my/agent-shell-save-titles ()
   "Persist custom session titles."
   (make-directory
-   (file-name-directory my-agent-shell-titles-file) t)
-  (with-temp-file my-agent-shell-titles-file
+   (file-name-directory my/agent-shell-titles-file) t)
+  (with-temp-file my/agent-shell-titles-file
     (let ((print-length nil)
           (print-level nil))
-      (prin1 my-agent-shell-titles (current-buffer))
+      (prin1 my/agent-shell-titles (current-buffer))
       (insert "\n"))))
 
-(defun my-agent-shell-session-key (session)
+(defun my/agent-shell-session-key (session)
   "Return a persistent key for SESSION."
   (when (listp session)
     (when-let* ((id (alist-get 'sessionId session))
                 (cwd (alist-get 'cwd session)))
-      (list (expand-file-name cwd) id))))
+      (list (directory-file-name (expand-file-name cwd)) id))))
 
-(defun my-agent-shell-custom-title (session)
+(defun my/agent-shell-chat-summary (session &optional width)
+  "Return the first line of SESSION's first chat, truncated to WIDTH."
+  (let* ((width (or width 50))
+         (raw (alist-get 'title session))
+         (line (and (stringp raw)
+                    (string-trim
+                     (car (split-string raw "\n"))))))
+    (if (or (null line) (string-empty-p line))
+        "(no chat)"
+      (truncate-string-to-width line width nil nil "..."))))
+
+(defun my/agent-shell-custom-title (session)
   "Return a custom title for SESSION, if any."
-  (alist-get (my-agent-shell-session-key session)
-             my-agent-shell-titles nil nil #'equal))
+  (alist-get (my/agent-shell-session-key session)
+             my/agent-shell-titles nil nil #'equal))
 
 ;; Customize session selection labels.
-(defun my-agent-shell-format-choices (choices)
+(defun my/agent-shell-format-choices (choices)
   "Add custom titles to agent-shell CHOICES."
-  (setq my-agent-shell-session-choices
+  (setq my/agent-shell-session-choices
         (seq-filter
          (lambda (choice)
            (and (consp choice)
-                (my-agent-shell-session-key (cdr choice))))
+                (my/agent-shell-session-key (cdr choice))))
          choices))
   (mapcar
    (lambda (choice)
      (let* ((session (cdr choice))
-            (title (my-agent-shell-custom-title session)))
+            (title (my/agent-shell-custom-title session)))
        (if title
            (cons (format "[%s] %s" title (car choice))
                  session)
          choice)))
    choices))
 
-;; Interactive command to rename a session.
-(defun my-agent-shell-rename-session ()
-  "Rename a session from the last agent-shell selection."
-  (interactive)
-  (unless my-agent-shell-session-choices
-    (user-error
-     "Open an agent-shell session list first"))
-
-  (let* ((candidates
-          (mapcar
-           (lambda (choice)
-             (let* ((session (cdr choice))
-                    (id (alist-get 'sessionId session))
-                    (label (substring-no-properties
-                            (car choice))))
-               (cons (format "%s [%s]" label id)
-                     session)))
-           my-agent-shell-session-choices))
-         (selected
-          (completing-read
-           "Rename session: " candidates nil t))
-         (session (cdr (assoc selected candidates)))
-         (key (my-agent-shell-session-key session))
-         (old (my-agent-shell-custom-title session))
+;; Read and store a custom title for SESSION.
+(defun my/agent-shell--read-and-set-title (session)
+  "Prompt for a custom title of SESSION and save it."
+  (let* ((key (or (my/agent-shell-session-key session)
+                  (user-error "Session has no id yet")))
+         (old (my/agent-shell-custom-title session))
          (title
           (string-trim
            (read-string
@@ -1051,25 +686,147 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
             old))))
 
     (if (string-empty-p title)
-        (setq my-agent-shell-titles
+        (setq my/agent-shell-titles
               (assoc-delete-all
-               key my-agent-shell-titles))
-      (setf (alist-get key my-agent-shell-titles
+               key my/agent-shell-titles))
+      (setf (alist-get key my/agent-shell-titles
                        nil nil #'equal)
             title))
 
-    (my-agent-shell-save-titles)
+    (my/agent-shell-save-titles)
+    (my/agent-shell-session-list-refresh)
     (message "Session title saved: %s"
              (if (string-empty-p title)
                  "(default)"
                title))))
 
+;; Interactive command to rename a session.
+(defun my/agent-shell-rename-session ()
+  "Rename an agent-shell session.
+In `my/agent-shell-session-list-mode', rename the session at point.
+Otherwise select from the last agent-shell session selection."
+  (interactive)
+  (if (derived-mode-p 'my/agent-shell-session-list-mode)
+      (let ((buffer (tabulated-list-get-id)))
+        (unless (buffer-live-p buffer)
+          (user-error "No session at point"))
+        (my/agent-shell--read-and-set-title
+         (my/agent-shell-buffer-session buffer)))
+
+    (unless my/agent-shell-session-choices
+      (user-error
+       "Open an agent-shell session list first"))
+
+    (let* ((candidates
+            (mapcar
+             (lambda (choice)
+               (let* ((session (cdr choice))
+                      (id (alist-get 'sessionId session))
+                      (title (my/agent-shell-custom-title session)))
+                 (cons (format "%s%s  [%s]"
+                               (if title (format "[%s] " title) "")
+                               (my/agent-shell-chat-summary session)
+                               id)
+                       session)))
+             my/agent-shell-session-choices))
+           (selected
+            (completing-read
+             "Rename session: " candidates nil t)))
+      (my/agent-shell--read-and-set-title
+       (cdr (assoc selected candidates))))))
+
+;; ---- Session list buffer (open agent-shell buffers) ----
+
+(defconst my/agent-shell-session-list-buffer-name
+  "*Agent Shell Sessions*"
+  "Buffer name for the agent-shell session list.")
+
+(defvar agent-shell--state)
+(declare-function agent-shell-buffers "agent-shell")
+
+(defun my/agent-shell-buffer-session (buffer)
+  "Return a session alist ((sessionId . ID) (cwd . CWD)) for BUFFER."
+  (with-current-buffer buffer
+    (let ((id (map-nested-elt agent-shell--state '(:session :id))))
+      `((sessionId . ,id)
+        (title . ,(map-nested-elt agent-shell--state '(:session :title)))
+        (cwd . ,(directory-file-name
+                 (expand-file-name default-directory)))))))
+
+(defun my/agent-shell-session-list--entries ()
+  "Build `tabulated-list-entries' from open agent-shell buffers."
+  (mapcar
+   (lambda (buffer)
+     (let* ((session (my/agent-shell-buffer-session buffer))
+            (id (alist-get 'sessionId session))
+            (title (and id (my/agent-shell-custom-title session))))
+       (list buffer
+             (vector (or title "")
+                     (my/agent-shell-chat-summary session 40)
+                     (buffer-name buffer)
+                     (or id "(starting)")
+                     (abbreviate-file-name
+                      (alist-get 'cwd session))))))
+   (agent-shell-buffers)))
+
+(defun my/agent-shell-session-list-refresh ()
+  "Refresh the session list buffer if it exists."
+  (when-let* ((buf (get-buffer my/agent-shell-session-list-buffer-name)))
+    (with-current-buffer buf
+      (revert-buffer))))
+
+(defun my/agent-shell-session-list-visit ()
+  "Switch to the agent-shell buffer at point."
+  (interactive)
+  (let ((buffer (tabulated-list-get-id)))
+    (unless (buffer-live-p buffer)
+      (user-error "No session at point"))
+    (pop-to-buffer buffer)))
+
+(defvar-keymap my/agent-shell-session-list-mode-map
+  :parent tabulated-list-mode-map
+  "RET" #'my/agent-shell-session-list-visit
+  "o"   #'my/agent-shell-session-list-visit
+  "r"   #'my/agent-shell-rename-session
+  "R"   #'my/agent-shell-rename-session)
+
+(define-derived-mode my/agent-shell-session-list-mode
+  tabulated-list-mode "Agent-Sessions"
+  "Major mode listing open agent-shell sessions.
+\\{my/agent-shell-session-list-mode-map}"
+  (setq tabulated-list-format
+        [("Title" 20 t)
+         ("First Chat" 42 t)
+         ("Buffer" 30 t)
+         ("Session ID" 38 t)
+         ("CWD" 0 t)])
+  (setq tabulated-list-padding 1)
+  (add-hook 'tabulated-list-revert-hook
+            (lambda ()
+              (setq tabulated-list-entries
+                    (my/agent-shell-session-list--entries)))
+            nil t)
+  (tabulated-list-init-header))
+
+(defun my/agent-shell-session-list ()
+  "Show open agent-shell sessions in a buffer."
+  (interactive)
+  (require 'agent-shell)
+  (let ((buf (get-buffer-create
+              my/agent-shell-session-list-buffer-name)))
+    (with-current-buffer buf
+      (my/agent-shell-session-list-mode)
+      (setq tabulated-list-entries
+            (my/agent-shell-session-list--entries))
+      (tabulated-list-print))
+    (pop-to-buffer buf)))
+
 ;; Initialize.
-(my-agent-shell-load-titles)
+(my/agent-shell-load-titles)
 
 (with-eval-after-load 'agent-shell
   (setq agent-shell-session-choices-function
-        #'my-agent-shell-format-choices))
+        #'my/agent-shell-format-choices))
 
 ;; ------------- agent-shell -----------------
 

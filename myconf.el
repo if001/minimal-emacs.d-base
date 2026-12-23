@@ -636,7 +636,18 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
   (when (listp session)
     (when-let* ((id (alist-get 'sessionId session))
                 (cwd (alist-get 'cwd session)))
-      (list (expand-file-name cwd) id))))
+      (list (directory-file-name (expand-file-name cwd)) id))))
+
+(defun my/agent-shell-chat-summary (session &optional width)
+  "Return the first line of SESSION's first chat, truncated to WIDTH."
+  (let* ((width (or width 50))
+         (raw (alist-get 'title session))
+         (line (and (stringp raw)
+                    (string-trim
+                     (car (split-string raw "\n"))))))
+    (if (or (null line) (string-empty-p line))
+        "(no chat)"
+      (truncate-string-to-width line width nil nil "..."))))
 
 (defun my/agent-shell-custom-title (session)
   "Return a custom title for SESSION, if any."
@@ -662,29 +673,11 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
          choice)))
    choices))
 
-;; Interactive command to rename a session.
-(defun my/agent-shell-rename-session ()
-  "Rename a session from the last agent-shell selection."
-  (interactive)
-  (unless my/agent-shell-session-choices
-    (user-error
-     "Open an agent-shell session list first"))
-
-  (let* ((candidates
-          (mapcar
-           (lambda (choice)
-             (let* ((session (cdr choice))
-                    (id (alist-get 'sessionId session))
-                    (label (substring-no-properties
-                            (car choice))))
-               (cons (format "%s [%s]" label id)
-                     session)))
-           my/agent-shell-session-choices))
-         (selected
-          (completing-read
-           "Rename session: " candidates nil t))
-         (session (cdr (assoc selected candidates)))
-         (key (my/agent-shell-session-key session))
+;; Read and store a custom title for SESSION.
+(defun my/agent-shell--read-and-set-title (session)
+  "Prompt for a custom title of SESSION and save it."
+  (let* ((key (or (my/agent-shell-session-key session)
+                  (user-error "Session has no id yet")))
          (old (my/agent-shell-custom-title session))
          (title
           (string-trim
@@ -701,10 +694,132 @@ TARGET-PACKAGE を指定すると単一パッケージのみ検証。"
             title))
 
     (my/agent-shell-save-titles)
+    (my/agent-shell-session-list-refresh)
     (message "Session title saved: %s"
              (if (string-empty-p title)
                  "(default)"
                title))))
+
+;; Interactive command to rename a session.
+(defun my/agent-shell-rename-session ()
+  "Rename an agent-shell session.
+In `my/agent-shell-session-list-mode', rename the session at point.
+Otherwise select from the last agent-shell session selection."
+  (interactive)
+  (if (derived-mode-p 'my/agent-shell-session-list-mode)
+      (let ((buffer (tabulated-list-get-id)))
+        (unless (buffer-live-p buffer)
+          (user-error "No session at point"))
+        (my/agent-shell--read-and-set-title
+         (my/agent-shell-buffer-session buffer)))
+
+    (unless my/agent-shell-session-choices
+      (user-error
+       "Open an agent-shell session list first"))
+
+    (let* ((candidates
+            (mapcar
+             (lambda (choice)
+               (let* ((session (cdr choice))
+                      (id (alist-get 'sessionId session))
+                      (title (my/agent-shell-custom-title session)))
+                 (cons (format "%s%s  [%s]"
+                               (if title (format "[%s] " title) "")
+                               (my/agent-shell-chat-summary session)
+                               id)
+                       session)))
+             my/agent-shell-session-choices))
+           (selected
+            (completing-read
+             "Rename session: " candidates nil t)))
+      (my/agent-shell--read-and-set-title
+       (cdr (assoc selected candidates))))))
+
+;; ---- Session list buffer (open agent-shell buffers) ----
+
+(defconst my/agent-shell-session-list-buffer-name
+  "*Agent Shell Sessions*"
+  "Buffer name for the agent-shell session list.")
+
+(defvar agent-shell--state)
+(declare-function agent-shell-buffers "agent-shell")
+
+(defun my/agent-shell-buffer-session (buffer)
+  "Return a session alist ((sessionId . ID) (cwd . CWD)) for BUFFER."
+  (with-current-buffer buffer
+    (let ((id (map-nested-elt agent-shell--state '(:session :id))))
+      `((sessionId . ,id)
+        (title . ,(map-nested-elt agent-shell--state '(:session :title)))
+        (cwd . ,(directory-file-name
+                 (expand-file-name default-directory)))))))
+
+(defun my/agent-shell-session-list--entries ()
+  "Build `tabulated-list-entries' from open agent-shell buffers."
+  (mapcar
+   (lambda (buffer)
+     (let* ((session (my/agent-shell-buffer-session buffer))
+            (id (alist-get 'sessionId session))
+            (title (and id (my/agent-shell-custom-title session))))
+       (list buffer
+             (vector (or title "")
+                     (my/agent-shell-chat-summary session 40)
+                     (buffer-name buffer)
+                     (or id "(starting)")
+                     (abbreviate-file-name
+                      (alist-get 'cwd session))))))
+   (agent-shell-buffers)))
+
+(defun my/agent-shell-session-list-refresh ()
+  "Refresh the session list buffer if it exists."
+  (when-let* ((buf (get-buffer my/agent-shell-session-list-buffer-name)))
+    (with-current-buffer buf
+      (revert-buffer))))
+
+(defun my/agent-shell-session-list-visit ()
+  "Switch to the agent-shell buffer at point."
+  (interactive)
+  (let ((buffer (tabulated-list-get-id)))
+    (unless (buffer-live-p buffer)
+      (user-error "No session at point"))
+    (pop-to-buffer buffer)))
+
+(defvar-keymap my/agent-shell-session-list-mode-map
+  :parent tabulated-list-mode-map
+  "RET" #'my/agent-shell-session-list-visit
+  "o"   #'my/agent-shell-session-list-visit
+  "r"   #'my/agent-shell-rename-session
+  "R"   #'my/agent-shell-rename-session)
+
+(define-derived-mode my/agent-shell-session-list-mode
+  tabulated-list-mode "Agent-Sessions"
+  "Major mode listing open agent-shell sessions.
+\\{my/agent-shell-session-list-mode-map}"
+  (setq tabulated-list-format
+        [("Title" 20 t)
+         ("First Chat" 42 t)
+         ("Buffer" 30 t)
+         ("Session ID" 38 t)
+         ("CWD" 0 t)])
+  (setq tabulated-list-padding 1)
+  (add-hook 'tabulated-list-revert-hook
+            (lambda ()
+              (setq tabulated-list-entries
+                    (my/agent-shell-session-list--entries)))
+            nil t)
+  (tabulated-list-init-header))
+
+(defun my/agent-shell-session-list ()
+  "Show open agent-shell sessions in a buffer."
+  (interactive)
+  (require 'agent-shell)
+  (let ((buf (get-buffer-create
+              my/agent-shell-session-list-buffer-name)))
+    (with-current-buffer buf
+      (my/agent-shell-session-list-mode)
+      (setq tabulated-list-entries
+            (my/agent-shell-session-list--entries))
+      (tabulated-list-print))
+    (pop-to-buffer buf)))
 
 ;; Initialize.
 (my/agent-shell-load-titles)

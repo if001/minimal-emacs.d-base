@@ -2714,6 +2714,7 @@
 
 (minimal-emacs-load-user-init "myconf.el")
 (minimal-emacs-load-user-init "local-conf.el")
+(minimal-emacs-load-user-init "./preview-markdown/preview-markdown.el")
 (let ((elapsed (float-time (time-subtract (current-time) start-time))))
   (message "done: %.3f" elapsed))
 

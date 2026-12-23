@@ -2032,6 +2032,7 @@
   (tabspaces-default-tab "Home")                 ; 初期ワークスペース名
   (tabspaces-remove-to-default nil)
   (tabspaces-include-buffers '("*scratch*" "*Messages*"))
+  (tabspaces-session-project-session-store nil) ; 全タブを tabsession.el にまとめて保存する
   :config
   ;; tab-bar の見た目自体は centaur-tabs と被るため非表示にする
   ;; (ワークスペースの分離機能自体は裏で動作します)
